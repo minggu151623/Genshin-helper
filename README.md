@@ -144,6 +144,8 @@ Launch `GenshinHelper.exe` directly (auto-prompts UAC; pass `--no-elevate` or `G
 
 > 🐧 **Linux (experimental, community-maintained, best effort; the maintainer tests on Windows only):** The desktop app also runs on Linux with the game under Proton/Wine (XWayland) and a Wayland compositor with layer-shell (tested on Hyprland, with Firefox). Build and install with `scripts/install_linux.sh`; see [**docs/linux.md**](docs/linux.md) for setup and current limits.
 
+> 🍎 **macOS (experimental):** On Apple silicon, the app can follow the iOS version of the game running through PlayCover and show your position on the HoYoLAB web map. HUD, radar and hotkeys are not available there yet. See [**docs/macos.md**](docs/macos.md).
+
 ---
 
 <a id="hotkeys"></a>

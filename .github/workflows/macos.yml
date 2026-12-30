@@ -1,0 +1,84 @@
+name: macOS
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - "rust/**"
+      - "extension/**"
+      - "assets/**"
+      - "installer/macos/**"
+      - "scripts/collect_licenses.py"
+      - ".github/workflows/macos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Windows and Linux crates and the replay tool do not build here.
+  MAC_PACKAGES: --workspace --exclude gh-win32 --exclude gh-linux --exclude gh-sim
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Clippy
+            run: cargo clippy --manifest-path rust/Cargo.toml $MAC_PACKAGES --all-targets -- -D warnings
+          - name: Tests
+            # /tmp and /var are links on macOS, and the app refuses to write through links.
+            run: |
+              export TMPDIR="$RUNNER_TEMP/tests"
+              mkdir -p "$TMPDIR"
+              cargo nextest run --manifest-path rust/Cargo.toml --no-fail-fast $MAC_PACKAGES
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "rust -> ../../gh-cargo-target"
+      - uses: taiki-e/install-action@3823b5ea9591600c17b76a66e90cd604c935272c # cargo-nextest
+      - name: ${{ matrix.name }}
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/../gh-cargo-target
+        run: ${{ matrix.run }}
+
+  app:
+    name: App
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../gh-cargo-target
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "rust -> ../../gh-cargo-target"
+      - name: Build and sign the app
+        run: installer/macos/build_app.sh
+      - name: Smoke test the packed app
+        run: |
+          mkdir -p "$RUNNER_TEMP/unpacked" "$RUNNER_TEMP/data"
+          ditto -x -k dist/macos/GenshinHelper-macOS-arm64.zip "$RUNNER_TEMP/unpacked"
+          app="$RUNNER_TEMP/unpacked/GenshinHelper/GenshinHelper.app"
+          codesign --verify --deep --strict "$app"
+          installer/macos/smoke_test.sh "$app/Contents/MacOS/GenshinHelper" "$RUNNER_TEMP/data"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: GenshinHelper-macOS-arm64
+          path: dist/macos/GenshinHelper-macOS-arm64.zip
+          if-no-files-found: error
