@@ -4,11 +4,12 @@
 //! points times the pixel density of the display that holds the window.
 
 use crate::frame_crop::crop_into;
-use crate::game_window::{GamePicture, is_game_window};
-use crate::geometry::{PointRect, detect_title_bar};
+use crate::game_window::{GamePicture, is_game_app, main_window};
+use crate::geometry::{PointRect, TitleBar, detect_title_bar};
 use crate::sck::WindowStream;
 use crate::wgc_hdr::{MonitorHdrInfo, WgcWindowCaptureOutcome};
 use gh_core::frame::{FrameBuf, PixelFormat, RectI32};
+use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSRunningApplication;
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
 use objc2_core_graphics::{
@@ -185,24 +186,17 @@ impl StreamSlot {
                 return None;
             }
             self.started = Some(Instant::now());
-            self.stream = Some(WindowStream::start(game.id, game.picture.frame_size()));
+            self.stream = Some(autoreleasepool(|_| WindowStream::start(game.id, game.picture.frame_size())));
         }
         let stream = self.stream.as_ref()?;
-        stream.resize(game.picture.frame_size());
+        autoreleasepool(|_| stream.resize(game.picture.frame_size()));
         Some(stream)
     }
 }
 
-struct KnownTitleBar {
-    window: u32,
-    size: (usize, usize),
-    present: bool,
-}
-
-/// Whether the window has a title bar, learnt from its latest picture. A loading screen can leave
-/// that open, so the last answer for the same window and size is kept.
+/// Whether the window has a title bar, learnt from its pictures.
 fn title_bar(id: u32, picture: &GamePicture, display_width: f64) -> bool {
-    static KNOWN: Mutex<Option<KnownTitleBar>> = Mutex::new(None);
+    static KNOWN: Mutex<Option<TitleBar>> = Mutex::new(None);
     let size = picture.frame_size();
     let seen = lock(&STREAM)
         .stream
@@ -214,12 +208,9 @@ fn title_bar(id: u32, picture: &GamePicture, display_width: f64) -> bool {
             })
         })
         .flatten();
-    let mut known = lock(&KNOWN);
-    let before = known.as_ref().filter(|k| (k.window, k.size) == (id, size)).map(|k| k.present);
-    // Before the first picture: only a window as wide as the display can be full screen.
-    let present = seen.or(before).unwrap_or(picture.window.w < display_width);
-    *known = Some(KnownTitleBar { window: id, size, present });
-    present
+    // Before any picture: only a window as wide as the display can be full screen.
+    let guess = picture.window.w < display_width;
+    lock(&KNOWN).get_or_insert_default().update(id, size, seen, guess)
 }
 
 fn locate(w: &WindowInfo, displays: &[Display]) -> Option<Game> {
@@ -236,11 +227,16 @@ fn locate(w: &WindowInfo, displays: &[Display]) -> Option<Game> {
 }
 
 fn find_game() -> Option<Game> {
-    let displays = displays();
-    windows()
-        .iter()
-        .filter(|w| !w.title.is_empty() && bundle_id(w.pid).is_some_and(|b| is_game_window(&w.title, &b)))
-        .find_map(|w| locate(w, &displays))
+    // The threads calling this live as long as the app and have no pool of their own.
+    autoreleasepool(|_| {
+        let displays = displays();
+        let mut all = windows();
+        let is_game = |w: &&WindowInfo| bundle_id(w.pid).is_some_and(|b| is_game_app(&b));
+        let game_pid = all.iter().find(is_game)?.pid;
+        all.retain(|w| w.pid == game_pid);
+        let candidates: Vec<_> = all.iter().map(|w| (w.title.as_str(), w.points)).collect();
+        locate(&all[main_window(&candidates)?], &displays)
+    })
 }
 
 /// Process that owns the frontmost ordinary window.
@@ -252,7 +248,7 @@ pub struct WindowFinder;
 
 impl WindowFinder {
     /// The game's picture as `(window, x, y, width, height)`. `titles` is not used: the owning
-    /// app decides (see `game_window::is_game_window`).
+    /// app decides (see `game_window::is_game_app`).
     pub fn get_game_window(
         _titles: &[&str],
         _allow_screen_fallback: bool,

@@ -4,12 +4,21 @@ use crate::geometry::{PointRect, client_rect_px};
 use gh_core::frame::RectI32;
 
 /// The iOS game keeps its own bundle identifier under PlayCover (`com.miHoYo.GenshinImpact`,
-/// `com.miHoYo.Yuanshen`). The title varies with the game's language, so any title will do.
-pub fn is_game_window(title: &str, owner_bundle_id: &str) -> bool {
-    let id = owner_bundle_id.to_ascii_lowercase();
-    !title.trim().is_empty()
-        && ["mihoyo", "hoyoverse", "cognosphere"].iter().any(|v| id.contains(v))
+/// `com.miHoYo.Yuanshen`). The window title is no help: it varies with the game's language.
+pub fn is_game_app(bundle_id: &str) -> bool {
+    let id = bundle_id.to_ascii_lowercase();
+    ["mihoyo", "hoyoverse", "cognosphere"].iter().any(|v| id.contains(v))
         && ["genshin", "yuanshen"].iter().any(|v| id.contains(v))
+}
+
+/// Index of the game's main window among all windows of its app: one with a title, else the
+/// largest.
+pub fn main_window(windows: &[(&str, PointRect)]) -> Option<usize> {
+    let rank = |&(title, r): &(&str, PointRect)| (!title.trim().is_empty(), r.w * r.h);
+    (0..windows.len()).max_by(|&a, &b| {
+        let (a, b) = (rank(&windows[a]), rank(&windows[b]));
+        a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+    })
 }
 
 /// Where the game window is, in enough detail to find screen pixels in a picture of it.
@@ -53,24 +62,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_game_is_known_by_its_app_not_only_its_title() {
-        assert!(is_game_window("Genshin Impact", "com.miHoYo.GenshinImpact"));
-        assert!(is_game_window("原神", "com.miHoYo.Yuanshen"));
-        // A browser tab or a folder with the same title is not the game.
+    fn the_game_is_known_by_its_app() {
+        assert!(is_game_app("com.miHoYo.GenshinImpact"));
+        assert!(is_game_app("com.miHoYo.Yuanshen"));
         for bundle in [
             "com.google.Chrome",
             "com.brave.Browser",
-            "com.apple.Safari",
-            "org.mozilla.firefox",
             "com.apple.finder",
             "io.playcover.PlayCover",
             "com.genshinhelper.app",
             "",
         ] {
-            assert!(!is_game_window("Genshin Impact", bundle), "{bundle}");
+            assert!(!is_game_app(bundle), "{bundle}");
         }
-        // The game's untitled helper windows are not the picture.
-        assert!(!is_game_window("", "com.miHoYo.GenshinImpact"));
+    }
+
+    /// macOS hides window titles without the permission. The game must still be found then, so
+    /// that a capture is tried and its refusal reaches the user.
+    #[test]
+    fn the_main_window_is_found_with_and_without_titles() {
+        let win = |w: f64, h: f64| PointRect { x: 0.0, y: 0.0, w, h };
+        assert_eq!(main_window(&[("", win(600.0, 400.0)), ("", win(1382.0, 892.0))]), Some(1));
+        assert_eq!(main_window(&[("Genshin Impact", win(1382.0, 892.0)), ("", win(1512.0, 982.0))]), Some(0));
+        assert_eq!(main_window(&[]), None);
     }
 
     const PICTURE: GamePicture = GamePicture {

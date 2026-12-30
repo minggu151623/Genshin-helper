@@ -38,6 +38,14 @@ expect 200 /poll?since=0 -H "Origin: $extension"
 expect 403 /internal/firefox_token -H "Origin: $extension"
 expect 403 /status -H "Origin: https://example.com"
 
+if [ "$(uname)" = Darwin ]; then
+  # Features this version does not have must not look switched on.
+  for path in set_nav_hud set_radar set_audio; do
+    reply=$(curl -s -X POST -d '{"enabled":true}' "http://127.0.0.1:$port/$path")
+    echo "$reply" | grep -q '"\(nav_hud\|radar\|audio\)_enabled":false' || fail "$path: $reply"
+  done
+fi
+
 kill -INT "$pid"
 for _ in $(seq 20); do
   kill -0 "$pid" 2> /dev/null || { echo "smoke test passed (v$version)"; exit 0; }

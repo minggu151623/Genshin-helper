@@ -7,6 +7,7 @@ fn main() {
     use clap::Parser;
     use gh_app::app_main::{CliArgs, RunOverrides, run};
     let args = CliArgs::parse();
+    gh_core::config::mark_overlays_and_sound_unavailable();
     // Command-line and test runs have no Dock icon and must never wait for a dialog.
     if args.sync_data || args.no_tray || gh_macos::runtime::is_desktop_sandbox_env() {
         run(args, RunOverrides::default());

@@ -439,6 +439,9 @@ impl AudioFeedback {
     }
 
     fn play_inner(&self, cue: Option<AudioCue>, kind: &str, force: bool) -> bool {
+        if !gh_core::config::overlays_and_sound_available() {
+            return false;
+        }
         let eff_vol = {
             let guard = self.inner.state.lock().expect("audio state lock poisoned");
             if guard.closed {

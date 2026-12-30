@@ -662,6 +662,10 @@ impl ServerCallbacks for AppServerCallbacks {
                 } else {
                     pin_id.clone()
                 };
+                if !gh_core::config::overlays_and_sound_available() {
+                    self.record_in_game_feedback(&event_type, &status, seq, &InGameFeedback::skipped("unavailable"));
+                    return Ok(json!(false));
+                }
                 let msg = if !detail_raw.is_empty() {
                     detail_raw
                 } else if reason == "not_logged_in" {
@@ -706,6 +710,10 @@ impl ServerCallbacks for AppServerCallbacks {
                         }
                     }
                 }
+                if !gh_core::config::overlays_and_sound_available() {
+                    self.record_in_game_feedback(&event_type, &status, seq, &InGameFeedback::skipped("unavailable"));
+                    return Ok(json!(false));
+                }
                 let msg = if !detail_raw.is_empty() {
                     detail_raw
                 } else if action == "unmark" {
@@ -736,6 +744,10 @@ impl ServerCallbacks for AppServerCallbacks {
             return Ok(json!(false));
         }
 
+        if !gh_core::config::overlays_and_sound_available() {
+            self.record_in_game_feedback(&event_type, &status, seq, &InGameFeedback::skipped("unavailable"));
+            return Ok(json!(false));
+        }
         if !app_owns_feedback(&event_type, &status, || self.state.native_feedback_wanted()) {
             self.record_in_game_feedback(&event_type, &status, seq, &InGameFeedback::skipped("map_tab_visible"));
             return Ok(json!(false));
@@ -882,6 +894,7 @@ impl ServerCallbacks for AppServerCallbacks {
                 if let Some(cm) = cues_in {
                     cfg.audio_cues.apply_json_patch(cm);
                 }
+                cfg.limit_to_platform();
                 (cfg.audio_enabled, cfg.audio_volume, cfg.audio_cues)
             });
 

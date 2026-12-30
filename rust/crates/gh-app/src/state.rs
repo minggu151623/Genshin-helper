@@ -1369,6 +1369,7 @@ impl AppState {
         let (cfg_clone, out) = {
             let mut cfg = self.config.write().unwrap_or_else(|e| e.into_inner());
             let out = mutator(&mut cfg);
+            cfg.limit_to_platform();
             self.config_gen.fetch_add(1, Ordering::Release);
             (cfg.clone(), out)
         };

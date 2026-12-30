@@ -6,11 +6,24 @@ use crate::gamepad::{CURRENT_GAMEPAD_PROFILE_VERSION, GamepadConfig};
 use crate::{CoreError, CoreResult};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const VALID_LANGUAGES: [&str; 6] = ["auto", "vi", "en", "ja", "ru", "zh-hans"];
 pub const VALID_GUIDE_ZOOM_MODES: [&str; 3] = ["cycle", "compact", "large"];
+static OVERLAYS_AND_SOUND: AtomicBool = AtomicBool::new(true);
+
+/// Whether the app can draw over the game and play sounds on this system.
+pub fn overlays_and_sound_available() -> bool {
+    OVERLAYS_AND_SOUND.load(Ordering::Relaxed)
+}
+
+/// Called once at start, before the settings are read, where neither exists yet (macOS).
+pub fn mark_overlays_and_sound_unavailable() {
+    OVERLAYS_AND_SOUND.store(false, Ordering::Relaxed);
+}
+
 pub const VALID_MMAP_OVERLAY_MODES: [&str; 3] = ["full", "minimal", "off"];
 pub const VALID_AUTO_UPDATE_MODES: [&str; 3] = ["auto_download", "notify_only", "off"];
 pub const VALID_APP_UPDATE_MODES: [&str; 3] = ["auto", "notify", "off"];
@@ -694,6 +707,21 @@ impl AppConfig {
     }
 
     /// Normalizes, clamps, and validates fields identically to `src/config.py`.
+    /// Turns off what draws over the game or makes a sound.
+    pub fn turn_off_overlays_and_sound(&mut self) {
+        self.nav_hud_enabled = false;
+        self.radar_enabled = false;
+        self.mmap_overlay_mode = "off".to_owned();
+        self.audio_enabled = false;
+    }
+
+    /// Keeps settings from claiming features this system does not have.
+    pub fn limit_to_platform(&mut self) {
+        if !overlays_and_sound_available() {
+            self.turn_off_overlays_and_sound();
+        }
+    }
+
     pub fn normalize(&mut self) {
         self.hotkey_debug = non_empty_or(&self.hotkey_debug, "alt+f12");
         self.hotkey_switch = non_empty_or(&self.hotkey_switch, "alt+q");
@@ -826,6 +854,7 @@ impl AppConfig {
             "off".to_owned()
         };
         self.auto_check_app_updates = self.app_update_mode != "off";
+        self.limit_to_platform();
 
         self.gamepad.normalize();
         self.hoyolab_sync.normalize();
@@ -1099,6 +1128,15 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn overlays_and_sound_can_be_turned_off_together() {
+        let mut cfg = AppConfig { radar_enabled: true, ..AppConfig::default() };
+        cfg.turn_off_overlays_and_sound();
+        assert!(!cfg.nav_hud_enabled && !cfg.radar_enabled && !cfg.audio_enabled);
+        assert_eq!(cfg.mmap_overlay_mode, "off");
+        assert!(cfg.minimap_tracking && cfg.auto_sync_m, "tracking stays on");
+    }
 
     static TEST_SEQ: AtomicUsize = AtomicUsize::new(0);
 

@@ -737,6 +737,9 @@ impl HudToastOverlay {
         duration_ms: u64,
         anchor_rect: Option<RectI32>,
     ) -> bool {
+        if !gh_core::config::overlays_and_sound_available() {
+            return false;
+        }
         let pending_clone = Arc::clone(&self.pending);
         let clearance_clone = Arc::clone(&self.top_clearance_1080_px);
         let Some(_hwnd) = self.host.ensure_started(move || ToastHandler {

@@ -17,7 +17,7 @@ PlayCover.
 
 **Chưa có trên macOS:** HUD và radar vẽ trên game, dẫn đường vẽ trên bản đồ trong game, phím tắt,
 tay cầm, âm thanh, biểu tượng trên thanh menu, lấy link lịch sử ước nguyện, tự cập nhật. Các nút của
-những phần này vẫn hiện trong popup nhưng bấm vào không có tác dụng.
+những phần này vẫn hiện trong popup, nhưng bấm vào không có tác dụng hoặc tự tắt lại.
 
 ### Cần có
 
@@ -32,6 +32,7 @@ những phần này vẫn hiện trong popup nhưng bấm vào không có tác d
 2. Mở app. Vì app không có chữ ký của Apple, macOS sẽ chặn lần đầu. Vào **Cài đặt hệ thống >
    Quyền riêng tư & Bảo mật**, kéo xuống dưới, bấm **Vẫn mở**.
 3. App hỏi quyền Ghi màn hình. Bấm **Mở Cài đặt**, bật **GenshinHelper**, rồi mở lại app.
+   Lần chạy đầu app tải dữ liệu bản đồ, thường dưới một phút. Trong lúc đó popup báo chưa kết nối.
 4. Trong Chrome hoặc Brave, mở `chrome://extensions`, bật **Developer mode**, bấm **Load unpacked**
    và chọn thư mục `extension` ở bước 1. Bấm biểu tượng ghim để giữ extension trên thanh công cụ.
 5. Mở bản đồ tương tác HoYoLAB. Trong game, mở bản đồ lớn một lần rồi đóng lại. Khi bạn chạy ngoài
@@ -55,7 +56,7 @@ bật lại quyền.
 | Chấm không chạy | Mở bản đồ lớn trong game một lần. Đừng thu nhỏ (minimize) cửa sổ game |
 | Chơi toàn màn hình rồi chuyển sang màn hình khác | macOS tạm ẩn game nên app dừng theo dõi, và chạy lại khi bạn quay về game |
 
-Dữ liệu và nhật ký nằm ở `~/Library/Application Support/GenshinHelper`. Khi gỡ, xóa thư mục này,
+Dữ liệu và cài đặt nằm ở `~/Library/Application Support/GenshinHelper`. Khi gỡ, xóa thư mục này,
 app, và file `com.genshinhelper.host.json` trong
 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts` (với Brave là
 `BraveSoftware/Brave-Browser/NativeMessagingHosts`).
@@ -75,7 +76,7 @@ changes no game or PlayCover files.
 
 **Not on macOS yet:** HUD and radar over the game, guidance drawn on the in-game map, hotkeys,
 controllers, sounds, a menu bar icon, reading the wish history link, and automatic updates. Their
-buttons still appear in the popup but do nothing.
+buttons still appear in the popup, but do nothing or switch themselves off again.
 
 ### Requirements
 
@@ -90,7 +91,8 @@ buttons still appear in the popup but do nothing.
 2. Open the app. It has no Apple signature, so macOS blocks the first start. Go to **System Settings
    > Privacy & Security**, scroll down and click **Open Anyway**.
 3. The app asks for Screen Recording. Click **Open Settings**, turn on **GenshinHelper**, then open
-   the app again.
+   the app again. The first run downloads the map data, usually in under a minute. Until then the
+   popup says it is not connected.
 4. In Chrome or Brave open `chrome://extensions`, turn on **Developer mode**, click **Load
    unpacked** and pick the `extension` folder from step 1. Pin the extension to the toolbar.
 5. Open the HoYoLAB interactive map. In the game, open the big map once and close it. The dot on the
@@ -114,7 +116,7 @@ open the app and turn the permission back on.
 | The dot does not move | Open the big map in the game once. Do not minimise the game window |
 | Full screen game, then another space | macOS hides the game, so tracking pauses until you return to it |
 
-Data and logs are in `~/Library/Application Support/GenshinHelper`. To uninstall, delete that folder,
+Data and settings are in `~/Library/Application Support/GenshinHelper`. To uninstall, delete that folder,
 the app, and `com.genshinhelper.host.json` in
 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts` (for Brave,
 `BraveSoftware/Brave-Browser/NativeMessagingHosts`).
