@@ -161,6 +161,43 @@ pub const PAIMON_RECT_GAMEPAD_1080P: RectI32 = RectI32 {
 pub const GAMEPAD_HUD_SCALE: f64 =
     (MINIMAP_RECT_GAMEPAD_1080P.width as f64) / (MINIMAP_RECT_DESKTOP_1080P.width as f64);
 
+/// Scale ratio of the Genshin iOS (touch) HUD relative to Desktop. Both are anchored top-left.
+pub const MOBILE_HUD_SCALE: f64 = 1.25;
+
+/// Which HUD the game draws. The touch HUD is the desktop HUD enlarged by [`MOBILE_HUD_SCALE`], so
+/// its rectangles are the desktop ones computed for a frame that is larger by the same factor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HudProfile {
+    /// Windows/Linux game: keyboard or controller HUD.
+    Standard,
+    /// Genshin iOS running on a Mac through PlayCover.
+    Mobile,
+}
+
+impl HudProfile {
+    /// The HUD drawn by the game this build targets.
+    pub const fn native() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Mobile
+        } else {
+            Self::Standard
+        }
+    }
+
+    /// Frame size to pass to the HUD layout functions for a real `w x h` game frame. Only for
+    /// top-left HUD rectangles (minimap, Paimon): anything anchored elsewhere, and the M-Map, uses
+    /// the real frame size.
+    pub fn layout_dims(self, w: u32, h: u32) -> (u32, u32) {
+        match self {
+            Self::Standard => (w, h),
+            Self::Mobile => {
+                let scale = |v: u32| (f64::from(v) * MOBILE_HUD_SCALE).round() as u32;
+                (scale(w), scale(h))
+            }
+        }
+    }
+}
+
 pub const HDR_WHITE_LUMA_THRESHOLD: usize = 250;
 pub const HDR_CLIP_P95_THRESHOLD: f64 = 250.0;
 pub const HDR_CLIP_WHITE_RATIO_THRESHOLD: f64 = 0.35;
@@ -418,6 +455,30 @@ pub fn compute_tracker_hud_crop_union(w: u32, h: u32) -> CoreResult<(i32, i32)> 
     Ok((dw.max(gw), dh.max(gh)))
 }
 
+/// Top-left `(width, height)` crop to capture for the minimap tracker from a real `w x h` game
+/// frame, optionally limited to `bounds` (a recording's own HUD crop) when that covers the layout.
+/// `None` when the layout is unsupported.
+pub fn compute_tracker_hud_capture_size(
+    profile: HudProfile,
+    w: u32,
+    h: u32,
+    is_gamepad: bool,
+    bounds: Option<(i32, i32)>,
+) -> Option<(i32, i32)> {
+    let (lw, lh) = profile.layout_dims(w, h);
+    let (mut hud_w, mut hud_h) = compute_tracker_hud_crop_union(lw, lh).ok()?;
+    if let Some((bw, bh)) = bounds
+        && let Ok(base_lay) = compute_ui_layout(lw, lh, is_gamepad)
+    {
+        let (base_w, base_h) = compute_tracker_hud_crop(&base_lay);
+        if bw >= base_w && bh >= base_h {
+            hud_w = hud_w.min(bw);
+            hud_h = hud_h.min(bh);
+        }
+    }
+    Some((hud_w.min(w as i32), hud_h.min(h as i32)))
+}
+
 /// Detects washed-out SDR clamping typical of Windows Auto-HDR captured via GDI BitBlt.
 pub fn detect_hdr_clipping(frame: FrameView<'_>) -> HdrClippingReport {
     let w = frame.width as usize;
@@ -651,6 +712,47 @@ pub fn build_borderless_launch_args(
 mod tests {
     use super::*;
     use crate::frame::FrameBuf;
+
+    /// Measured on a 16:10 PlayCover capture (Genshin iOS): minimap ring centre (199.5, 148),
+    /// 1.2497x the desktop ring.
+    #[test]
+    fn mobile_profile_matches_measured_ios_minimap() {
+        let (w, h) = HudProfile::Mobile.layout_dims(1828, 1142);
+        let r = compute_ui_layout(w, h, false).unwrap().minimap_rect;
+        assert_eq!((r.x, r.y, r.width, r.height), (70, 18, 259, 259));
+    }
+
+    #[test]
+    fn tracker_capture_size_covers_the_profile_minimap() {
+        // Unchanged for the desktop HUD.
+        assert_eq!(
+            compute_tracker_hud_capture_size(HudProfile::Standard, 1920, 1080, false, None),
+            Some((347, 261))
+        );
+        let (w, h) = compute_tracker_hud_capture_size(HudProfile::Mobile, 1828, 1142, false, None)
+            .unwrap();
+        assert!(w >= 70 + 259 && h >= 18 + 259 && w <= 1828 && h <= 1142, "{w}x{h}");
+        // A recording's crop still limits the size, but only when it covers the minimap.
+        let limited = |b| compute_tracker_hud_capture_size(HudProfile::Standard, 1920, 1080, false, Some(b));
+        let base = compute_tracker_hud_crop(&compute_ui_layout(1920, 1080, false).unwrap());
+        assert_eq!(limited(base), Some(base));
+        assert_eq!(limited((100, 100)), Some((347, 261)));
+    }
+
+    #[test]
+    fn standard_profile_keeps_dims() {
+        assert_eq!(HudProfile::Standard.layout_dims(1920, 1080), (1920, 1080));
+    }
+
+    #[test]
+    fn only_macos_uses_the_mobile_profile() {
+        let expected = if cfg!(target_os = "macos") {
+            HudProfile::Mobile
+        } else {
+            HudProfile::Standard
+        };
+        assert_eq!(HudProfile::native(), expected);
+    }
 
     #[test]
     fn compute_ui_layout_matches_python_across_all_7_resolutions() {

@@ -11,9 +11,7 @@ use gh_core::frame::{FrameBuf, PixelFormat, RectI32};
 use gh_core::i18n::{get_language, t, t_lang};
 use gh_core::multimap::MultimapDb;
 use gh_core::nav_controller::NavState;
-use gh_core::ui_layout::{
-    compute_tracker_hud_crop, compute_tracker_hud_crop_union, compute_ui_layout,
-};
+use gh_core::ui_layout::{HudProfile, compute_tracker_hud_capture_size};
 use gh_cv::locator::{DEFAULT_AREA_NAMES, LocateResult, MapLocator};
 use gh_cv::map_state::{
     CLOSE_PROBE_DEFAULT_THRESHOLD, MAX_RETRIES, MapScreenStateMachine, MapState, MapStepResult,
@@ -775,26 +773,6 @@ fn capture_map_frame_into(
     }
 }
 
-/// Top-left `(width, height)` crop the tracker needs, or `None` when the layout is unsupported.
-fn tracker_hud_capture_size(
-    state: &AppState,
-    cw: i32,
-    ch: i32,
-    gamepad_safe: bool,
-) -> Option<(i32, i32)> {
-    let (mut hud_w, mut hud_h) = compute_tracker_hud_crop_union(cw as u32, ch as u32).ok()?;
-    if let Some((bw, bh)) = state.capturer.top_left_hud_bounds()
-        && let Ok(base_lay) = compute_ui_layout(cw as u32, ch as u32, gamepad_safe)
-    {
-        let (base_w, base_h) = compute_tracker_hud_crop(&base_lay);
-        if bw >= base_w && bh >= base_h {
-            hud_w = hud_w.min(bw);
-            hud_h = hud_h.min(bh);
-        }
-    }
-    Some((hud_w, hud_h))
-}
-
 fn run_tick_worker_with_scratch(
     state: &AppState,
     p: TickParams,
@@ -814,12 +792,14 @@ fn run_tick_worker_with_scratch(
         ..
     } = p;
     scratch.capture_ms = 0.0;
+    // Frame size for the tracker's HUD rectangles; every other use of the frame is `cw x ch`.
+    let (hud_lw, hud_lh) = HudProfile::native().layout_dims(cw as u32, ch as u32);
     if fast_ok && !capture_session_frame {
         let fast_rect_opt = {
             let mut tr_guard = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
             tr_guard
                 .as_mut()
-                .and_then(|(tr, _)| tr.minimap_capture_rect_active(cw as u32, ch as u32).ok())
+                .and_then(|(tr, _)| tr.minimap_capture_rect_active(hud_lw, hud_lh).ok())
         };
         if let Some(rx_rect) = fast_rect_opt
             && rx_rect.width > 0
@@ -892,7 +872,15 @@ fn run_tick_worker_with_scratch(
             MapScreenStateMachine::get_slider_probe_rect(cl, ct, cw, ch)
         };
         let hud_size = do_minimap
-            .then(|| tracker_hud_capture_size(state, cw, ch, gamepad_safe))
+            .then(|| {
+                compute_tracker_hud_capture_size(
+                    HudProfile::native(),
+                    cw as u32,
+                    ch as u32,
+                    gamepad_safe,
+                    state.capturer.top_left_hud_bounds(),
+                )
+            })
             .flatten();
         // Every GDI capture blocks for about 5 ms on the desktop compositor, so take the HUD first:
         // while the Paimon badge is on screen the full-screen map cannot be open, and the second
@@ -920,8 +908,8 @@ fn run_tick_worker_with_scratch(
                 .is_some_and(|(tr, _)| {
                     tr.paimon_badge_visible(
                         scratch.hud_bgra.as_view(),
-                        cw as u32,
-                        ch as u32,
+                        hud_lw,
+                        hud_lh,
                         gamepad_safe,
                     )
                 });
@@ -1129,8 +1117,8 @@ fn run_tick_worker_with_scratch(
                     let pose = tr
                         .step_from_hud(
                             hud_bgra_ref.map(|f| f.as_view()),
-                            cw as u32,
-                            ch as u32,
+                            hud_lw,
+                            hud_lh,
                             Some(ts),
                             gamepad_safe,
                             None,
@@ -3593,6 +3581,9 @@ fn should_run_heading_fast(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gh_core::ui_layout::{
+        compute_tracker_hud_crop, compute_tracker_hud_crop_union, compute_ui_layout,
+    };
 
     #[test]
     fn adaptive_step_pacer_transitions_with_hysteresis_and_pins_recording() {
@@ -4446,7 +4437,6 @@ mod tests {
     #[test]
     fn tracker_worker_uses_union_hud_crop_and_active_gamepad_fast_rect() {
         use crate::capture_backend::FrameCapturer;
-        use gh_core::ui_layout::compute_ui_layout;
         use gh_cv::minimap_tracker::{HybridMinimapTracker, MinimapTrackerConfig};
         use gh_cv::tile_cache::{LruTerrainTileCache, TileCacheConfig};
         use gh_win32::wgc_hdr::WgcWindowCaptureOutcome;

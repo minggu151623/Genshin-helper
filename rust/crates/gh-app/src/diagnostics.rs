@@ -16,8 +16,7 @@ use gh_core::map_bridge::base64_encode;
 use gh_core::paths::{AppPaths, RuntimeMode};
 use gh_core::traits::DiagnosticService;
 use gh_core::ui_layout::{
-    compute_tracker_hud_crop, compute_tracker_hud_crop_union, compute_ui_layout,
-    detect_hdr_clipping,
+    HudProfile, compute_tracker_hud_capture_size, compute_ui_layout, detect_hdr_clipping,
 };
 use gh_core::{APP_VERSION, CoreError, CoreResult};
 use gh_cv::image_io::{encode_frame_png, write_image_frame};
@@ -345,7 +344,10 @@ pub fn build_minimap_crop_preview(
     let fh = frame.height as i32;
     let layout_opt = game_rect
         .filter(|r| r.width > 0 && r.height > 0)
-        .and_then(|r| compute_ui_layout(r.width as u32, r.height as u32, is_gamepad).ok());
+        .and_then(|r| {
+            let (w, h) = HudProfile::native().layout_dims(r.width as u32, r.height as u32);
+            compute_ui_layout(w, h, is_gamepad).ok()
+        });
 
     let (sx0, sy0, side, circle_cx, circle_cy, circle_r) = if let Some(lay) = layout_opt {
         let mx = lay.minimap_rect.x + cal_offset.0;
@@ -2615,19 +2617,14 @@ impl DiagnosticService for DiagnosticManager {
         }
 
         if let Some(rect) = game_rect
-            && let Ok((mut hud_w, mut hud_h)) =
-                compute_tracker_hud_crop_union(rect.width as u32, rect.height as u32)
+            && let Some((hud_w, hud_h)) = compute_tracker_hud_capture_size(
+                HudProfile::native(),
+                rect.width as u32,
+                rect.height as u32,
+                is_gamepad,
+                self.capturer.top_left_hud_bounds(),
+            )
         {
-            if let Some((bw, bh)) = self.capturer.top_left_hud_bounds()
-                && let Ok(base_lay) =
-                    compute_ui_layout(rect.width as u32, rect.height as u32, is_gamepad)
-            {
-                let (base_w, base_h) = compute_tracker_hud_crop(&base_lay);
-                if bw >= base_w && bh >= base_h {
-                    hud_w = hud_w.min(bw);
-                    hud_h = hud_h.min(bh);
-                }
-            }
             if hud_w > 0
                 && hud_h > 0
                 && let Some(live_frame) =

@@ -11,7 +11,7 @@ use crate::ops::resize::resize_u8_hwc;
 use crate::ops::{Interpolation, Point2i};
 use gh_core::frame::FrameView;
 use gh_core::ui_layout::{
-    GAMEPAD_HUD_SCALE, inv_map_scale_1440, ui_scale_1440, ultrawide_hud_inset_x_px,
+    GAMEPAD_HUD_SCALE, HudProfile, MOBILE_HUD_SCALE, inv_map_scale_1440, ui_scale_1440, ultrawide_hud_inset_x_px,
 };
 use ndarray::{Array2, Array3, ArrayView3, Axis, s};
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,10 @@ const CONTROLLER_TRACK_X_1440P: f64 = 143.3;
 const CONTROLLER_TRACK_X_TOL_1440P: f64 = 4.0;
 /// Being at that very x says a lot, so the thumb may look less clear than for opening the map.
 const CONTROLLER_TRACK_MIN_CCOEFF: f64 = 0.50;
+/// Slider column of the iOS touch layout: the keyboard column (63.5) times [`MOBILE_HUD_SCALE`].
+const MOBILE_TRACK_X_1440P: f64 = 79.375;
+const MOBILE_TRACK_X_TOL_1440P: f64 = 4.0;
+const MOBILE_TRACK_MIN_CCOEFF: f64 = 0.50;
 
 /// Map 40 (Nod-Krai / Frost Moon) linear scale law @2560x1440 (`s_40(t) = MID - SLOPE * (t - 0.50)`).
 /// Calibrated via OLS across 7 distinct zoom levels (11 frames from `sess_20261127_210311`,
@@ -112,16 +116,27 @@ pub struct ZoomSliderResult {
 impl ZoomSliderResult {
     /// Size of the M-Map's icons, arrow and slider relative to the keyboard layout.
     pub fn hud_scale(&self, frame_w: usize, frame_h: usize) -> f64 {
-        hud_scale_for_track(self.x_track, self.ccoeff, frame_w, frame_h)
+        hud_scale_for_track(HudProfile::native(), self.x_track, self.ccoeff, frame_w, frame_h)
     }
 }
 
-fn hud_scale_for_track(x_track: f64, ccoeff: f64, frame_w: usize, frame_h: usize) -> f64 {
+fn hud_scale_for_track(
+    profile: HudProfile,
+    x_track: f64,
+    ccoeff: f64,
+    frame_w: usize,
+    frame_h: usize,
+) -> f64 {
     let x = (x_track - ultrawide_hud_inset_x_px(frame_w, frame_h)) / ui_scale_1440(frame_w, frame_h);
     if ccoeff >= CONTROLLER_TRACK_MIN_CCOEFF
         && (x - CONTROLLER_TRACK_X_1440P).abs() <= CONTROLLER_TRACK_X_TOL_1440P
     {
         GAMEPAD_HUD_SCALE
+    } else if profile == HudProfile::Mobile
+        && ccoeff >= MOBILE_TRACK_MIN_CCOEFF
+        && (x - MOBILE_TRACK_X_1440P).abs() <= MOBILE_TRACK_X_TOL_1440P
+    {
+        MOBILE_HUD_SCALE
     } else {
         1.0
     }
@@ -467,7 +482,8 @@ impl ZoomSliderDetector {
         let thumb_cy = py0 as f64 + (tpl_h as f64 / 2.0);
         let y_thumb_global = y_start as f64 + thumb_cy;
 
-        let scale_ui = scale_ui * hud_scale_for_track(thumb_cx, ccoeff, full_w, full_h);
+        let scale_ui = scale_ui
+            * hud_scale_for_track(HudProfile::native(), thumb_cx, ccoeff, full_w, full_h);
         // MidLeft-anchored slider vertical center (`0.5 * h + 127.5 * scale_ui`), exact match at 16:9.
         let y_minus_global = 0.5 * full_h as f64 + 127.5 * scale_ui;
         let total_span = 256.0 * scale_ui;
@@ -641,6 +657,19 @@ mod tests {
         assert!(res.match_score > 0.999);
         assert!(res.ccoeff > 0.999);
         assert!((res.y_thumb_global - (y0 as f64 + 15.5)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn track_scale_per_profile() {
+        let f = hud_scale_for_track;
+        assert_eq!(f(HudProfile::Mobile, 56.0, 0.83, 1828, 1142), MOBILE_HUD_SCALE);
+        // Keyboard track (63.5 @1440p) keeps the keyboard scale in every profile.
+        assert_eq!(f(HudProfile::Mobile, 45.3, 0.83, 1828, 1142), 1.0);
+        assert_eq!(f(HudProfile::Mobile, 56.0, 0.40, 1828, 1142), 1.0);
+        assert_eq!(f(HudProfile::Standard, 56.0, 0.83, 1828, 1142), 1.0);
+        for profile in [HudProfile::Standard, HudProfile::Mobile] {
+            assert_eq!(f(profile, 143.3 * 0.75, 0.83, 1920, 1080), GAMEPAD_HUD_SCALE);
+        }
     }
 
     /// Thumb positions measured on 1080p controller recordings, with the zoom they stand for. The

@@ -14264,13 +14264,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn paimon_bootstrapped_desktop_auto_switches_to_gamepad_and_back() {
-        use gh_core::ui_layout::compute_tracker_hud_crop_union;
-
-        let tmp = TempDirGuard::new("gh_mt_paimon_gp_switch");
-        let paimon_path = tmp.0.join("paimon_tpl.npz");
-
+    /// Tracker over a synthetic, densely textured 1024x1024 map 2.
+    fn textured_tracker(dir: &std::path::Path) -> HybridMinimapTracker {
         let mut canvas = Array2::<u8>::zeros((1024, 1024));
         let mut st = 0x5555_1234_9999_0001u64;
         let mut next = || {
@@ -14313,19 +14308,80 @@ mod tests {
             tile_size: 256,
             npz_path: None,
             use_default_npz: false,
-            disk_cache_dir: Some(tmp.0.join("tiles")),
+            disk_cache_dir: Some(dir.join("tiles")),
             terrain_data: terrain,
             tile_provider: None,
             async_fetch: false,
         })
         .unwrap();
 
-        let mut tracker = HybridMinimapTracker::new(
+        HybridMinimapTracker::new(
             Arc::new(cache),
             MinimapTrackerConfig::production_defaults(),
         )
         .unwrap()
-        .with_paimon_cache_path(paimon_path);
+        .with_paimon_cache_path(dir.join("paimon_tpl.npz"))
+    }
+
+    /// The iOS HUD: the minimap is 1.25x larger than the desktop one on the same frame. The tracker
+    /// follows it when told the profile's layout size, and cannot when told the real frame size.
+    #[test]
+    fn tracker_follows_mobile_hud() {
+        use gh_core::ui_layout::{HudProfile, compute_tracker_hud_capture_size};
+
+        const FRAME: (u32, u32) = (1920, 1080);
+        let (lw, lh) = HudProfile::Mobile.layout_dims(FRAME.0, FRAME.1);
+        let rect = compute_ui_layout(lw, lh, false).unwrap().minimap_rect;
+        let (hud_w, hud_h) =
+            compute_tracker_hud_capture_size(HudProfile::Mobile, FRAME.0, FRAME.1, false, None)
+                .unwrap();
+        let (badge, _) = make_synthetic_badge_bgr_and_mask();
+
+        let run = |dims: (u32, u32), tag: &str| -> f64 {
+            let tmp = TempDirGuard::new(tag);
+            let mut tracker = textured_tracker(&tmp.0);
+            let (wx0, wy0) = (512.0, 512.0);
+            let mut t = 10.0;
+            tracker.set_map_m_anchor(2, wx0, wy0, false, None, "G", Some(t)).unwrap();
+            let mut err = f64::INFINITY;
+            for step in 1..=12 {
+                t += 0.2;
+                let (wx, wy) = (wx0 + f64::from(step) * 3.0, wy0 + f64::from(step) * 2.0);
+                let mw = rect.width as usize;
+                let (patch, _) =
+                    tracker.tile_cache.extract_local_patch(2, wx, wy, 180.0, mw as f64 / 360.0);
+                let mm = resize_u8(patch.unwrap().view(), mw, mw, Interpolation::Linear).unwrap();
+                let mm = make_circular_minimap_from_gray(mm.view());
+                let mut hud = Array3::<u8>::from_elem((hud_h as usize, hud_w as usize, 3), 24);
+                let (mx, my) = (rect.x as usize, rect.y as usize);
+                hud.slice_mut(s![my..my + mw, mx..mx + mw, ..]).assign(&mm);
+                let pm = compute_ui_layout(lw, lh, false).unwrap().paimon_rect;
+                let (pw, ph) = (pm.width as usize, pm.height as usize);
+                let (px, py) = (pm.x as usize, pm.y as usize);
+                let scaled = resize_u8_hwc(badge.view(), pw, ph, Interpolation::Linear).unwrap();
+                hud.slice_mut(s![py..py + ph, px..px + pw, ..]).assign(&scaled);
+                let pose = tracker
+                    .step_from_hud_array3(Some(hud.view()), dims.0, dims.1, Some(t), false, None)
+                    .unwrap();
+                err = match (pose.world_x, pose.world_y) {
+                    (Some(x), Some(y)) => (x - wx).hypot(y - wy),
+                    _ => f64::INFINITY,
+                };
+            }
+            err
+        };
+        let mobile = run((lw, lh), "gh_mt_mobile_hud");
+        assert!(mobile < 3.0, "mobile layout must follow: error {mobile:.2}");
+        let desktop = run(FRAME, "gh_mt_mobile_hud_wrong");
+        assert!(desktop > mobile + 3.0, "the desktop layout cannot follow it: {desktop:.2}");
+    }
+
+    #[test]
+    fn paimon_bootstrapped_desktop_auto_switches_to_gamepad_and_back() {
+        use gh_core::ui_layout::compute_tracker_hud_crop_union;
+
+        let tmp = TempDirGuard::new("gh_mt_paimon_gp_switch");
+        let mut tracker = textured_tracker(&tmp.0);
 
         let (badge, _) = make_synthetic_badge_bgr_and_mask();
         let lay_desk = compute_ui_layout(1920, 1080, false).unwrap();
