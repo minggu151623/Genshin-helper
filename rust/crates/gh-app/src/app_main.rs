@@ -159,7 +159,7 @@ const HOST_EXE_NAME: &str = "GenshinHelperHost";
 
 #[cfg(not(windows))]
 fn open_shell_target(target: &str) {
-    let _ = std::process::Command::new("xdg-open")
+    let _ = std::process::Command::new(gh_core::paths::SYSTEM_OPEN_COMMAND)
         .arg(target)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

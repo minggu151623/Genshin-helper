@@ -2,6 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
+/// Program that opens a file, folder or URL with the user's default app.
+#[cfg(not(windows))]
+pub const SYSTEM_OPEN_COMMAND: &str =
+    if cfg!(target_os = "macos") { "/usr/bin/open" } else { "xdg-open" };
+
 pub const GLOBAL_INDEX_FILENAME: &str = "teyvat_global_index_v4.npz";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,12 +108,17 @@ impl AppPaths {
 
         #[cfg(not(windows))]
         let (user_app_roaming, user_app_local) = {
-            let xdg_base = non_empty_path(env.xdg_data_home.as_ref())
-                .or_else(|| {
-                    non_empty_path(env.home.as_ref()).map(|h| h.join(".local").join("share"))
-                })
-                .unwrap_or_else(|| PathBuf::from("."));
-            let app = xdg_base.join("genshin-helper");
+            let xdg = non_empty_path(env.xdg_data_home.as_ref());
+            let home = non_empty_path(env.home.as_ref());
+            let app = match (xdg, home) {
+                (Some(xdg), _) => xdg.join("genshin-helper"),
+                (None, Some(home)) if cfg!(target_os = "macos") => {
+                    home.join("Library").join("Application Support").join("GenshinHelper")
+                }
+                (None, home) => home
+                    .map_or_else(|| PathBuf::from("."), |h| h.join(".local").join("share"))
+                    .join("genshin-helper"),
+            };
             (app.clone(), app)
         };
 
@@ -591,6 +601,22 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_keeps_everything_in_application_support() {
+        let env = PathEnv {
+            home: Some(PathBuf::from("/Users/a")),
+            exe_path: Some(PathBuf::from("/Applications/GenshinHelper.app/Contents/MacOS/GenshinHelper")),
+            ..PathEnv::default()
+        };
+        let paths = AppPaths::resolve_with(&env);
+        let app = PathBuf::from("/Users/a/Library/Application Support/GenshinHelper");
+        assert_eq!(paths.mode, RuntimeMode::Installed);
+        assert_eq!(paths.data_dir, app.join("data"));
+        assert!(paths.config_path.starts_with(&app));
+        assert!(paths.cache_dir.starts_with(&app));
     }
 
     #[test]

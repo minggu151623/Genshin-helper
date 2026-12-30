@@ -2624,27 +2624,23 @@ impl DiagnosticService for DiagnosticManager {
                 is_gamepad,
                 self.capturer.top_left_hud_bounds(),
             )
+            && hud_w > 0
+            && hud_h > 0
+            && let Some(live_frame) = self.capturer.capture_region_bgra(rect.x, rect.y, hud_w, hud_h)
         {
-            if hud_w > 0
-                && hud_h > 0
-                && let Some(live_frame) =
-                    self.capturer
-                        .capture_region_bgra(rect.x, rect.y, hud_w, hud_h)
-            {
-                let live_meta = json!({
-                    "state": tracker_meta.and_then(|m| m.get("state")).and_then(Value::as_str).unwrap_or("IDLE"),
-                    "match_method": "",
-                });
-                return build_minimap_crop_preview(
-                    &live_frame,
-                    &live_meta,
-                    Some(rect),
-                    is_gamepad,
-                    cal_offset,
-                    is_hdr,
-                    0,
-                );
-            }
+            let live_meta = json!({
+                "state": tracker_meta.and_then(|m| m.get("state")).and_then(Value::as_str).unwrap_or("IDLE"),
+                "match_method": "",
+            });
+            return build_minimap_crop_preview(
+                &live_frame,
+                &live_meta,
+                Some(rect),
+                is_gamepad,
+                cal_offset,
+                is_hdr,
+                0,
+            );
         }
 
         if let Some((item, age_ms)) = latest {

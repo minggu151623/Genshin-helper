@@ -4,6 +4,9 @@
 // Linux provides the gh-win32 module paths from gh-linux, so `gh_win32::...` resolves on both.
 #[cfg(target_os = "linux")]
 extern crate gh_linux as gh_win32;
+// Same for macOS.
+#[cfg(target_os = "macos")]
+extern crate gh_macos as gh_win32;
 
 /// Crate version exported at compile time by `gh-app/build.rs`.
 pub const BUILD_APP_VERSION: &str = env!("GH_APP_VERSION");

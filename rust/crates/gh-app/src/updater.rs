@@ -772,7 +772,7 @@ fn system32_dir() -> PathBuf {
     PathBuf::from(root).join("System32")
 }
 
-/// Linux has no Authenticode, so a downloaded installer is never treated as verified.
+/// Only Windows has Authenticode, so elsewhere a downloaded installer is never treated as verified.
 #[cfg(not(windows))]
 fn verify_verified_installer_locked(
     _path: &Path,
@@ -781,14 +781,14 @@ fn verify_verified_installer_locked(
     Err("app self-update installers are Windows-only".to_owned())
 }
 
-/// Linux builds never launch the Windows Inno Setup installer.
+/// Other builds never launch the Windows Inno Setup installer.
 #[cfg(not(windows))]
 fn spawn_verified_installer_exe(
     _verified: &VerifiedInstaller,
     _lang: &str,
     _trigger: InstallTrigger,
 ) -> Result<(), String> {
-    Err("app self-update is not supported on Linux".to_owned())
+    Err("app self-update is Windows-only".to_owned())
 }
 
 #[cfg(not(windows))]
@@ -796,7 +796,7 @@ fn open_https_url_in_browser(url: &str, repo: &str) -> Result<(), String> {
     if !is_allowed_release_page_url_for_repo(url, repo, false) {
         return Err(format!("refused to open untrusted GitHub release URL: {url}"));
     }
-    Command::new("xdg-open")
+    Command::new(gh_core::paths::SYSTEM_OPEN_COMMAND)
         .arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

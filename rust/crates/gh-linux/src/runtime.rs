@@ -58,10 +58,16 @@ fn lock_dir() -> std::io::Result<PathBuf> {
     if let Some(dir) = env_dir("XDG_RUNTIME_DIR") {
         return Ok(dir);
     }
-    let data = env_dir("XDG_DATA_HOME")
-        .or_else(|| env_dir("HOME").map(|h| h.join(".local/share")))
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no XDG_RUNTIME_DIR or HOME"))?;
-    let dir = data.join("genshin-helper");
+    let no_home = || std::io::Error::new(std::io::ErrorKind::NotFound, "no XDG_RUNTIME_DIR or HOME");
+    // `gh-macos` compiles this file too.
+    let dir = if cfg!(target_os = "macos") {
+        env_dir("HOME").ok_or_else(no_home)?.join("Library/Application Support/GenshinHelper")
+    } else {
+        env_dir("XDG_DATA_HOME")
+            .or_else(|| env_dir("HOME").map(|h| h.join(".local/share")))
+            .ok_or_else(no_home)?
+            .join("genshin-helper")
+    };
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
     Ok(dir)
 }

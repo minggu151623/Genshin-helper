@@ -4,6 +4,7 @@ members = [
     "crates/gh-core",
     "crates/gh-win32",
     "crates/gh-linux",
+    "crates/gh-macos",
     "crates/gh-net",
     "crates/gh-cv",
     "crates/gh-hud",
@@ -59,6 +60,7 @@ winresource = "0.1"
 gh-core = { path = "crates/gh-core" }
 gh-win32 = { path = "crates/gh-win32" }
 gh-linux = { path = "crates/gh-linux" }
+gh-macos = { path = "crates/gh-macos" }
 gh-net = { path = "crates/gh-net" }
 gh-cv = { path = "crates/gh-cv" }
 gh-hud = { path = "crates/gh-hud" }

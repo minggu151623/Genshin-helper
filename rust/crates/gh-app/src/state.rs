@@ -2925,7 +2925,7 @@ impl AppState {
                 }
                 #[cfg(not(windows))]
                 {
-                    let _ = std::process::Command::new("xdg-open").arg(&canon).spawn();
+                    let _ = std::process::Command::new(gh_core::paths::SYSTEM_OPEN_COMMAND).arg(&canon).spawn();
                 }
                 Ok(json!({ "opened": true }))
             }

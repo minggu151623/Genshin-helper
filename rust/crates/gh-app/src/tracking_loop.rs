@@ -2935,6 +2935,9 @@ pub async fn run_tracking_loop(state: Arc<AppState>, mut shutdown_rx: watch::Rec
         }
 
         let is_fg = WindowFinder::is_window_foreground(hwnd);
+        // The game window is captured on its own, so tracking goes on while the browser is in front.
+        #[cfg(target_os = "macos")]
+        let is_fg = is_fg || WindowFinder::is_window_capturable(hwnd);
         if is_fg && !was_game_fg {
             state.record_diag_event("game_focus", "gained");
             if state
