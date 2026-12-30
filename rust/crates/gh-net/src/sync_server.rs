@@ -2269,7 +2269,12 @@ fn resolve_loopback_peer_pid(peer_addr: SocketAddr, expected_server_port: u16) -
     gh_core::linux_procnet::resolve_loopback_peer_pid(peer_addr, expected_server_port)
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn resolve_loopback_peer_pid(peer_addr: SocketAddr, expected_server_port: u16) -> Option<u32> {
+    gh_core::macos_procnet::resolve_loopback_peer_pid(peer_addr, expected_server_port)
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn resolve_loopback_peer_pid(_peer_addr: SocketAddr, _expected_server_port: u16) -> Option<u32> {
     None
 }

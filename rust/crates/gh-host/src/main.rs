@@ -467,16 +467,23 @@ fn peer_exe_is_expected_server(env: &HostEnv, peer_exe: &Path) -> bool {
 }
 
 /// Same checks as the Windows path: the listener runs as our user and is the sibling server binary.
-#[cfg(target_os = "linux")]
-fn verify_listener_identity_linux(env: &HostEnv) -> bool {
-    let Some(listener_pid) = gh_core::linux_procnet::loopback_listener_pid(env.port) else {
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn verify_listener_identity_unix(env: &HostEnv) -> bool {
+    #[cfg(target_os = "linux")]
+    let listener = gh_core::linux_procnet::loopback_listener_pid(env.port);
+    #[cfg(target_os = "macos")]
+    let listener = gh_core::macos_procnet::loopback_listener_pid(env.port);
+    let Some(listener_pid) = listener else {
         return false;
     };
     if cfg!(test) && listener_pid == std::process::id() {
         return true;
     }
-    std::fs::read_link(format!("/proc/{listener_pid}/exe"))
-        .is_ok_and(|peer_exe| peer_exe_is_expected_server(env, &peer_exe))
+    #[cfg(target_os = "linux")]
+    let peer_exe = std::fs::read_link(format!("/proc/{listener_pid}/exe")).ok();
+    #[cfg(target_os = "macos")]
+    let peer_exe = gh_core::macos_procnet::process_exe_path(listener_pid);
+    peer_exe.is_some_and(|peer_exe| peer_exe_is_expected_server(env, &peer_exe))
 }
 
 fn verify_local_listener_peer(env: &HostEnv) -> bool {
@@ -484,14 +491,14 @@ fn verify_local_listener_peer(env: &HostEnv) -> bool {
     {
         win32_peer::verify_listener_identity(env)
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        verify_listener_identity_linux(env)
+        verify_listener_identity_unix(env)
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = env;
-        true
+        false
     }
 }
 
@@ -752,10 +759,30 @@ fn build_detached_server_args(port: u16) -> Vec<String> {
     args
 }
 
-fn spawn_detached_server(exe_path: &Path, port: u16) -> bool {
+/// `X.app` for a program at `X.app/Contents/MacOS/<name>`.
+#[cfg(any(target_os = "macos", test))]
+fn enclosing_app(exe_path: &Path) -> Option<&Path> {
+    let app = exe_path.parent().filter(|d| d.ends_with("Contents/MacOS"))?.parent()?.parent()?;
+    app.extension().is_some_and(|e| e == "app").then_some(app)
+}
+
+fn server_command(exe_path: &Path, port: u16) -> Command {
+    // macOS counts a program started by the browser as part of the browser, which would then be
+    // the one asked for the Screen Recording permission. The system starts the app on its own.
+    #[cfg(target_os = "macos")]
+    if let Some(app) = enclosing_app(exe_path) {
+        let mut cmd = Command::new("/usr/bin/open");
+        cmd.arg("-g").arg(app).arg("--args").args(build_detached_server_args(port));
+        return cmd;
+    }
     let mut cmd = Command::new(exe_path);
-    cmd.args(build_detached_server_args(port))
-        .stdin(Stdio::null())
+    cmd.args(build_detached_server_args(port));
+    cmd
+}
+
+fn spawn_detached_server(exe_path: &Path, port: u16) -> bool {
+    let mut cmd = server_command(exe_path, port);
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     if let Some(parent) = exe_path.parent()
@@ -1041,6 +1068,30 @@ mod tests {
     fn reserve_unused_port() -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap().port()
+    }
+
+    #[test]
+    fn finds_the_app_a_program_belongs_to() {
+        assert_eq!(
+            enclosing_app(Path::new("/Applications/GenshinHelper.app/Contents/MacOS/GenshinHelper")),
+            Some(Path::new("/Applications/GenshinHelper.app"))
+        );
+        for plain in ["/opt/gh/GenshinHelper", "/a/Contents/MacOS/GenshinHelper", "GenshinHelper", "/x.app/GenshinHelper"] {
+            assert_eq!(enclosing_app(Path::new(plain)), None, "{plain}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_is_opened_by_the_system_not_by_the_browser() {
+        let cmd = server_command(Path::new("/Applications/GenshinHelper.app/Contents/MacOS/GenshinHelper"), 9123);
+        assert_eq!(cmd.get_program(), "/usr/bin/open");
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(
+            args,
+            ["-g", "/Applications/GenshinHelper.app", "--args", "--minimized", "--port", "9123"]
+        );
+        assert_eq!(server_command(Path::new("/opt/gh/GenshinHelper"), 9123).get_program(), "/opt/gh/GenshinHelper");
     }
 
     #[test]
